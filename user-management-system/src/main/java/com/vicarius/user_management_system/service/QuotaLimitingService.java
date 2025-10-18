@@ -1,26 +1,24 @@
 package com.vicarius.user_management_system.service;
 
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.interceptor.SimpleKey;
-import org.springframework.stereotype.Service;
-
 import com.vicarius.user_management_system.entity.QuotaResource;
 import com.vicarius.user_management_system.entity.QuotaTracking;
 import com.vicarius.user_management_system.model.QuotaResponse;
 import com.vicarius.user_management_system.model.ResourceType;
 import com.vicarius.user_management_system.repository.QuotaResourceRepository;
 import com.vicarius.user_management_system.repository.QuotaTrackingRepository;
-
 import jakarta.annotation.PostConstruct;
 import jakarta.transaction.Transactional;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.interceptor.SimpleKey;
+import org.springframework.stereotype.Service;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 @Slf4j
@@ -56,6 +54,20 @@ public class QuotaLimitingService {
         // Initialize Resource One threshold
         loadQuotaResourceThreshold(resourceOneId, quotaResourceOneThreshold);
         loadQuotaResourceThreshold(resourceTwoId, quotaResourceTwoThreshold);
+        //initialize quotaCounts from database if data exists
+        loadQuotaTrackingFromRepository();
+    }
+
+    private void loadQuotaTrackingFromRepository() {
+        quotaTrackingRepository.findAll().forEach(tracking -> {
+            String resourceTypeValue = tracking.getResourceType();
+            String userId = tracking.getUserId();
+            int requestCount = tracking.getRequestCount();
+            SimpleKey resourceTypeUserIdKey = new SimpleKey(resourceTypeValue, userId);
+            quotaCounts.putIfAbsent(resourceTypeUserIdKey, new ConcurrentHashMap<>());
+            Map<String, AtomicInteger> userQuotas = quotaCounts.get(resourceTypeUserIdKey);
+            userQuotas.put(userId, new AtomicInteger(requestCount));
+        });
     }
 
     private void loadQuotaResourceThreshold (String resourceType, int configuredThreshold) {
