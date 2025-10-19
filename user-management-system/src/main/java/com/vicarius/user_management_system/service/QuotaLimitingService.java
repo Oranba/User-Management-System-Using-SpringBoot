@@ -1,24 +1,26 @@
 package com.vicarius.user_management_system.service;
 
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.interceptor.SimpleKey;
+import org.springframework.stereotype.Service;
+
 import com.vicarius.user_management_system.entity.QuotaResource;
 import com.vicarius.user_management_system.entity.QuotaTracking;
 import com.vicarius.user_management_system.model.QuotaResponse;
 import com.vicarius.user_management_system.model.ResourceType;
 import com.vicarius.user_management_system.repository.QuotaResourceRepository;
 import com.vicarius.user_management_system.repository.QuotaTrackingRepository;
+
 import jakarta.annotation.PostConstruct;
 import jakarta.transaction.Transactional;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.interceptor.SimpleKey;
-import org.springframework.stereotype.Service;
-
-import java.util.Map;
-import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 @Slf4j
@@ -41,9 +43,9 @@ public class QuotaLimitingService {
     private final String resourceTwoId = ResourceType.TWO.getValue();
 
     @Autowired
-    public QuotaLimitingService(DatabaseSelector databaseSelector,
-                                QuotaResourceRepository quotaResourceRepository,
-                                QuotaTrackingRepository quotaTrackingRepository) {
+    public QuotaLimitingService (DatabaseSelector databaseSelector,
+                                 QuotaResourceRepository quotaResourceRepository,
+                                 QuotaTrackingRepository quotaTrackingRepository) {
         this.databaseSelector = databaseSelector;
         this.quotaResourceRepository = quotaResourceRepository;
         this.quotaTrackingRepository = quotaTrackingRepository;
@@ -54,11 +56,11 @@ public class QuotaLimitingService {
         // Initialize Resource One threshold
         loadQuotaResourceThreshold(resourceOneId, quotaResourceOneThreshold);
         loadQuotaResourceThreshold(resourceTwoId, quotaResourceTwoThreshold);
-        //initialize quotaCounts from database if data exists
+        // initialize quotaCounts from database if data exists
         loadQuotaTrackingFromRepository();
     }
 
-    private void loadQuotaTrackingFromRepository() {
+    private void loadQuotaTrackingFromRepository () {
         quotaTrackingRepository.findAll().forEach(tracking -> {
             String resourceTypeValue = tracking.getResourceType();
             String userId = tracking.getUserId();
@@ -85,6 +87,24 @@ public class QuotaLimitingService {
             // Use existing threshold from database
             QuotaResource quotaResource = optionalResourceOne.get();
             thresholds.put(resourceType, quotaResource.getBlockingThreshold());
+        }
+    }
+
+    @Transactional
+    public boolean resetUserQuota (String userId, ResourceType resourceType) {
+        log.info("Resetting quota for userId: {}, resourceType: {}", userId, resourceType);
+        String resourceTypeValue = resourceType.getValue();
+        try {
+            deleteQuotaTracking(userId, resourceTypeValue);
+            SimpleKey resourceTypeUserIdKey = new SimpleKey(resourceTypeValue, userId);
+            quotaCounts.remove(resourceTypeUserIdKey);
+            log.info("QuotaTracking entry deleted for userId: {}, resourceType: {}", userId, resourceType);
+
+            return true;
+        }
+        catch (RuntimeException e) {
+            log.error("Error resetting quota for userId: {}, resourceType: {}: {}", userId, resourceType, e.getMessage());
+            return false;
         }
     }
 
@@ -137,9 +157,15 @@ public class QuotaLimitingService {
         return tracking;
     }
 
-    public void resetAllQuotaTrackingData() {
+    @Transactional
+    public void resetAllQuotaTrackingData () {
         quotaCounts.clear();
         quotaTrackingRepository.deleteAll();
         log.info("Reset all quota tracking data.");
+    }
+
+    @Transactional
+    private void deleteQuotaTracking (String userId, String resourceTypeValue) {
+        quotaTrackingRepository.deleteByResourceTypeAndUserId(resourceTypeValue, userId);
     }
 }
