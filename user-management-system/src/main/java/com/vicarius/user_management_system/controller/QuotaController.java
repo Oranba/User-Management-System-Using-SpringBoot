@@ -32,7 +32,6 @@ public class QuotaController {
         validateUserExist(userId);
         QuotaResponse response = quotaLimitingService.consumeQuota(userId, ResourceType.ONE);
         if (response.isBlocked() || !response.isAllowed()) {
-            // Quota exceeded: return 429 Too Many Requests
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(response);
         }
         return ResponseEntity.ok(response);
@@ -44,7 +43,6 @@ public class QuotaController {
         validateUserExist(userId);
         QuotaResponse response = quotaLimitingService.consumeQuota(userId, ResourceType.TWO);
         if (response.isBlocked() || !response.isAllowed()) {
-            // Quota exceeded: return 429 Too Many Requests
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(response);
         }
         return ResponseEntity.ok(response);
@@ -59,7 +57,6 @@ public class QuotaController {
             return ResponseEntity.ok("User quota reset successfully for user id " + userId);
         }
         else {
-            // return 404 if no quota records found to delete
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No quota records found to delete for user id " + userId);
         }
     }
@@ -73,7 +70,6 @@ public class QuotaController {
             return ResponseEntity.ok("User quota reset successfully for user id " + userId);
         }
         else {
-            // return 404 if no quota records found to delete
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body("No quota records found to delete for user id " + userId);
         }
     }
@@ -83,7 +79,6 @@ public class QuotaController {
     public ResponseEntity<String> deleteAllQuotaTracking () {
         log.info("Received request to reset all quota tracking for all users");
         quotaLimitingService.resetAllQuotaTrackingData();
-        // return NO_CONTENT for delete operation
         return ResponseEntity.status(HttpStatus.NO_CONTENT).body("All quota tracking data has been reset");
     }
 

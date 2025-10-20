@@ -4,9 +4,6 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.cache.annotation.CachePut;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,14 +29,16 @@ public class UserService {
         this.quotaLimitingService = quotaLimitingService;
     }
 
-    @Cacheable(value = "users", key = "#userDto.id", unless = "#result == null")
+    @Transactional
     public User createUser (UserDTO userDto) {
         log.info("Creating new user {}", userDto);
-        User user = userDTOMapper.mapToUser(userDto);
-        return userRepository.save(user);
+        int inserted = userRepository.insertUserDetails(userDto.id(), userDto.firstName(), userDto.lastName());
+        if (inserted == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "User with id " + userDto.id() + " already exists");
+        }
+        return UserDTOMapper.INSTANCE.mapToUser(userDto);
     }
 
-    @Cacheable(value = "users", key = "#id", unless = "#result == null || #result.isEmpty()")
     public Optional<User> getUserById (String id) {
         log.info("Fetching user with id {}", id);
         return userRepository.findById(id);
@@ -50,14 +49,15 @@ public class UserService {
         return userRepository.findAll();
     }
 
-    @CachePut(value = "users", key = "#user.id", unless = "#result == null")
-    public User updateUser (User currentUser, UserDTO updatedUserDto) {
-        log.info("Updating user {} with data {}", currentUser.getId(), updatedUserDto);
-        User updatedUser = UserDTOMapper.INSTANCE.mapToUser(updatedUserDto);
-        return userRepository.save(updatedUser);
+    @Transactional
+    public void updateUser (String id, String firstName, String lastName) {
+        int updated = userRepository.updateUserDetails(id, firstName, lastName);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found with id " + id);
+        }
+        log.info("Updated user {} with firstName {} and lastName {}", id, firstName, lastName);
     }
 
-    @CacheEvict(value = "users", key = "#id")
     @Transactional
     public void deleteUser (String id) {
         log.info("Handling delete request of user with id {}", id);
@@ -76,6 +76,6 @@ public class UserService {
     }
 
     public boolean isUserExists (String id) {
-        return userRepository.existsById(id);
+        return userRepository.findUserById(id).isPresent();
     }
 }

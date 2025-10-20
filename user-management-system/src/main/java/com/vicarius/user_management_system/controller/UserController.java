@@ -24,16 +24,15 @@ public class UserController {
 
     @PostMapping("/createUser")
     @ResponseStatus(HttpStatus.CREATED)
-    public ResponseEntity<String> createUser (@RequestBody UserDTO user) {
-        // TODO add validation
+    public ResponseEntity<String> createUser (@RequestBody UserDTO userDto) {
         try {
-            validateUser(user);
+            validateUser(userDto);
         }
         catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
-        User persistedUser = userService.createUser(user);
-        return ResponseEntity.ok(String.format("User created successfully with id %s", persistedUser.getId()));
+        User user = userService.createUser(userDto);
+        return ResponseEntity.ok("User created successfully with id: " + user.getId());
     }
 
     @GetMapping("/all")
@@ -46,10 +45,12 @@ public class UserController {
         return userService.getUserById(id).orElseThrow( () -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
-    @PutMapping("/{id}")
-    public User update (@PathVariable String id, @RequestBody UserDTO input) {
-        User user = userService.getUserById(id).orElseThrow( () -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        return userService.updateUser(user, input);
+    @PutMapping("/update")
+    public ResponseEntity<String> update (@RequestBody UserDTO input) {
+        // validate input not null
+        validateForInvalidUserData(input);
+        userService.updateUser(input.id(), input.firstName(), input.lastName());
+        return ResponseEntity.ok("User updated successfully");
     }
 
     @DeleteMapping("/{id}")
@@ -59,7 +60,6 @@ public class UserController {
     }
 
     private void validateUser (UserDTO user) {
-        // Implement validation logic here
         validateForInvalidUserData(user);
         validateUserAlreadyExist(user);
     }
