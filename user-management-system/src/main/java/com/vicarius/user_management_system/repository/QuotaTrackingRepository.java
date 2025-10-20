@@ -19,18 +19,29 @@ public interface QuotaTrackingRepository extends JpaRepository<QuotaTracking, Lo
     // Derived finder (no locking)
     Optional<QuotaTracking> findByResourceTypeAndUserId (String resourceType, String userId);
 
+    @Modifying(clearAutomatically = true)
+    @Query(value = "UPDATE quota_tracking SET request_count = request_count + 1 "
+                + "WHERE resource_type = :resourceType AND user_id = :userId AND request_count < :threshold", nativeQuery = true)
+    int conditionalIncrement (@Param("resourceType") String resourceType,
+                              @Param("userId") String userId,
+                              @Param("threshold") int threshold);
+
+    @Modifying(clearAutomatically = true)
+    @Query(value = "INSERT INTO quota_tracking (resource_type, user_id, request_count, blocked) "
+                + "VALUES (:resourceType, :userId, 1, :blocked) "
+                + "ON DUPLICATE KEY UPDATE request_count = request_count", nativeQuery = true)
+    int insertInitial (@Param("resourceType") String resourceType, @Param("userId") String userId, @Param("blocked") boolean blocked);
+
+    @Modifying(clearAutomatically = true)
+    @Query(value = "UPDATE quota_tracking SET blocked = true "
+                + "WHERE resource_type = :resourceType AND user_id = :userId", nativeQuery = true)
+    int blockByResourceTypeAndUserId (@Param("resourceType") String resourceType, @Param("userId") String userId);
+
     // Pessimistic lock finder for read-modify-write flows
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select q from QuotaTracking q where q.resourceType = :resourceType and q.userId = :userId")
     Optional<QuotaTracking> findByResourceTypeAndUserIdForUpdate (@Param("resourceType") String resourceType,
                                                                   @Param("userId") String userId);
-
-    // Atomic upsert/increment using native SQL (MySQL/Postgres support differs; this uses MySQL ON
-    // DUPLICATE KEY syntax)
-    @Modifying(clearAutomatically = true)
-    @Query(value = "INSERT INTO quota_tracking (resource_type, user_id, request_count, blocked) VALUES (:resourceType, :userId, 1, :blocked) "
-                + "ON DUPLICATE KEY UPDATE request_count = request_count + 1", nativeQuery = true)
-    int upsertIncrement (@Param("resourceType") String resourceType, @Param("userId") String userId, @Param("blocked") boolean blocked);
 
     // Delete by resourceType and userId
     @Modifying(clearAutomatically = true)
