@@ -9,6 +9,7 @@ import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.vicarius.user_management_system.dao.UserDTO;
@@ -23,10 +24,12 @@ import lombok.extern.slf4j.Slf4j;
 public class UserService {
     private final UserRepository userRepository;
     private final UserDTOMapper userDTOMapper = UserDTOMapper.INSTANCE;
+    private final QuotaLimitingService quotaLimitingService;
 
     @Autowired
-    public UserService (UserRepository userRepository) {
+    public UserService (UserRepository userRepository, QuotaLimitingService quotaLimitingService) {
         this.userRepository = userRepository;
+        this.quotaLimitingService = quotaLimitingService;
     }
 
     @Cacheable(value = "users", key = "#userDto.id", unless = "#result == null")
@@ -55,14 +58,21 @@ public class UserService {
     }
 
     @CacheEvict(value = "users", key = "#id")
+    @Transactional
     public void deleteUser (String id) {
         log.info("Handling delete request of user with id {}", id);
-        if (!userRepository.existsById(id)) {
-            log.error("User with id {} not found", id);
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        }
-        log.info("User with id {} found. Proceeding to delete.", id);
-        userRepository.deleteById(id);
+
+        User lockedUser = userRepository.findByIdForUpdate(id).orElseThrow( () -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+
+        log.info("User with id {} found and locked. Deleting related quota tracking data...", id);
+
+        // 2) Bulk delete quota tracking rows for that user
+        quotaLimitingService.deleteQuotaTrackingForUser(id);
+
+        log.info("Proceeding to delete locked user with id {}", id);
+
+        // 3) Delete the managed (locked) User entity
+        userRepository.delete(lockedUser);
     }
 
     public boolean isUserExists (String id) {

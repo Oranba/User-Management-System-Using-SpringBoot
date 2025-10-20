@@ -27,18 +27,23 @@ public interface QuotaTrackingRepository extends JpaRepository<QuotaTracking, Lo
 
     // Atomic upsert/increment using native SQL (MySQL/Postgres support differs; this uses MySQL ON
     // DUPLICATE KEY syntax)
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query(value = "INSERT INTO quota_tracking (resource_type, user_id, request_count, blocked) VALUES (:resourceType, :userId, 1, :blocked) "
                 + "ON DUPLICATE KEY UPDATE request_count = request_count + 1", nativeQuery = true)
     int upsertIncrement (@Param("resourceType") String resourceType, @Param("userId") String userId, @Param("blocked") boolean blocked);
 
     // Delete by resourceType and userId
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("delete from QuotaTracking q where q.resourceType = :resourceType and q.userId = :userId")
     int deleteByResourceTypeAndUserId (@Param("resourceType") String resourceType, @Param("userId") String userId);
 
     // Delete all entries for a resource type
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("delete from QuotaTracking q where q.resourceType = :resourceType")
     int deleteByResourceType (@Param("resourceType") String resourceType);
+
+    // Delete all entries for a user across resource types
+    @Modifying
+    @Query("delete from QuotaTracking q where q.userId = :userId")
+    int deleteByUserId (@Param("userId") String userId);
 }

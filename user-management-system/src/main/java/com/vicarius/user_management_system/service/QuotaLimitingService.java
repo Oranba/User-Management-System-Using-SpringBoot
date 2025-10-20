@@ -114,6 +114,28 @@ public class QuotaLimitingService {
     public QuotaResponse consumeQuota (String userId, ResourceType resourceType) {
         String resourceTypeValue = resourceType.getValue();
 
+        // read back authoritative value within the same transaction
+        Optional<QuotaTracking> optionalTracking = quotaTrackingRepository.findByResourceTypeAndUserId(resourceTypeValue, userId);
+
+        if (optionalTracking.isEmpty() || !optionalTracking.get().isBlocked()
+                    && (optionalTracking.get().getRequestCount() + 1) <= thresholds.getOrDefault(resourceTypeValue, 0)) {
+            log.info("Consuming quota for userId: {}, resourceType: {}", userId, resourceType);
+        }
+        else {
+            log.warn("UserId: {} is currently blocked due to quota threshold exceeds its limit for resourceType: {}", userId, resourceType);
+            int threshold = thresholds.getOrDefault(resourceTypeValue, 0);
+            return QuotaResponse.builder()
+                                .userId(userId)
+                                .remainingQuota(0)
+                                .allowed(false)
+                                .blocked(true)
+                                .operation("ConsumeQuota")
+                                .message(String.format("Quota exceeded for resource %s for user %s", resourceType, userId))
+                                .threshold(threshold)
+                                .databaseUsed(databaseSelector.isMySqlActive() ? "MySQL" : "NotARealDB")
+                                .build();
+        }
+
         // perform DB atomic upsert to increment counter
         // we persist attempts (including those exceeding threshold) for correctness
         quotaTrackingRepository.upsertIncrement(resourceTypeValue, userId, false);
@@ -181,5 +203,17 @@ public class QuotaLimitingService {
     void deleteQuotaTracking (String userId, String resourceTypeValue) {
         // find and delete the tracking entity to avoid relying on a custom @Modifying delete method
         quotaTrackingRepository.findByResourceTypeAndUserId(resourceTypeValue, userId).ifPresent(quotaTrackingRepository::delete);
+    }
+
+    @Transactional
+    public void deleteQuotaTrackingForUser (String id) {
+        // perform a single DB delete across resource types (efficient single SQL statement)
+        int deleted = quotaTrackingRepository.deleteByUserId(id);
+        // remove any cache entries related to the user across resource types
+        for (ResourceType value : ResourceType.values()) {
+            SimpleKey resourceTypeUserIdKey = new SimpleKey(value.getValue(), id);
+            quotaCounts.remove(resourceTypeUserIdKey);
+        }
+        log.info("Deleted {} QuotaTracking rows for userId: {}", deleted, id);
     }
 }
