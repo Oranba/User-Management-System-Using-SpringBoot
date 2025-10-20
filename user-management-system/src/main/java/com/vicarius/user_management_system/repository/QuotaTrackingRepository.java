@@ -4,6 +4,9 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.vicarius.user_management_system.entity.QuotaTracking;
@@ -13,34 +16,29 @@ import jakarta.persistence.LockModeType;
 @Repository
 public interface QuotaTrackingRepository extends JpaRepository<QuotaTracking, Long> {
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    default void deleteByResourceTypeAndUserId (String resourceTypeValue, String userId) {
-        Optional<QuotaTracking> byResourceTypeAndUserId = findByResourceTypeAndUserId(resourceTypeValue, userId);
-        if (byResourceTypeAndUserId.isPresent()) {
-            this.deleteById(byResourceTypeAndUserId.get().getId());
-            // verify deletion
-            Optional<QuotaTracking> verifyDeletion = findByResourceTypeAndUserId(resourceTypeValue, userId);
-            if (verifyDeletion.isPresent()) {
-                throw new RuntimeException("Failed to delete QuotaTracking for resourceType: " + resourceTypeValue + " and userId: "
-                            + userId);
-            }
-        }
-        else {
-            // throw exception if not found
-            throw new RuntimeException("QuotaTracking not found for resourceType: " + resourceTypeValue + " and userId: " + userId);
-        }
-    }
+    // Derived finder (no locking)
+    Optional<QuotaTracking> findByResourceTypeAndUserId (String resourceType, String userId);
 
+    // Pessimistic lock finder for read-modify-write flows
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    default Optional<QuotaTracking> findByResourceTypeAndUserId (String resourceTypeValue, String userId) {
-        return this.findAll()
-                   .stream()
-                   .filter(qt -> resourceTypeValue.equals(qt.getResourceType()) && userId.equals(qt.getUserId()))
-                   .findFirst();
-    }
+    @Query("select q from QuotaTracking q where q.resourceType = :resourceType and q.userId = :userId")
+    Optional<QuotaTracking> findByResourceTypeAndUserIdForUpdate (@Param("resourceType") String resourceType,
+                                                                  @Param("userId") String userId);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    default void deleteByResourceType (String resourceTypeValue) {
-        this.findAll().stream().filter(qt -> resourceTypeValue.equals(qt.getResourceType())).forEach(qt -> this.deleteById(qt.getId()));
-    }
+    // Atomic upsert/increment using native SQL (MySQL/Postgres support differs; this uses MySQL ON
+    // DUPLICATE KEY syntax)
+    @Modifying
+    @Query(value = "INSERT INTO quota_tracking (resource_type, user_id, request_count, blocked) VALUES (:resourceType, :userId, 1, :blocked) "
+                + "ON DUPLICATE KEY UPDATE request_count = request_count + 1", nativeQuery = true)
+    int upsertIncrement (@Param("resourceType") String resourceType, @Param("userId") String userId, @Param("blocked") boolean blocked);
+
+    // Delete by resourceType and userId
+    @Modifying
+    @Query("delete from QuotaTracking q where q.resourceType = :resourceType and q.userId = :userId")
+    int deleteByResourceTypeAndUserId (@Param("resourceType") String resourceType, @Param("userId") String userId);
+
+    // Delete all entries for a resource type
+    @Modifying
+    @Query("delete from QuotaTracking q where q.resourceType = :resourceType")
+    int deleteByResourceType (@Param("resourceType") String resourceType);
 }

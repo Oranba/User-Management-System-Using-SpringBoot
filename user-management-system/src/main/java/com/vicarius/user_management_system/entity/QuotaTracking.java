@@ -1,12 +1,11 @@
 package com.vicarius.user_management_system.entity;
 
-import com.vicarius.user_management_system.model.ResourceType;
 import jakarta.persistence.*;
 import lombok.Data;
 
 @Data
 @Entity
-@Table(name = "quota_tracking")
+@Table(name = "quota_tracking", uniqueConstraints = @UniqueConstraint(columnNames = { "resource_type", "user_id" }))
 public class QuotaTracking {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

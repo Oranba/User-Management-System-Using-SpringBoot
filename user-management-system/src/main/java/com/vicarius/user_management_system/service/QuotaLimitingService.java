@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.interceptor.SimpleKey;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.vicarius.user_management_system.entity.QuotaResource;
 import com.vicarius.user_management_system.entity.QuotaTracking;
@@ -18,7 +19,6 @@ import com.vicarius.user_management_system.repository.QuotaResourceRepository;
 import com.vicarius.user_management_system.repository.QuotaTrackingRepository;
 
 import jakarta.annotation.PostConstruct;
-import jakarta.transaction.Transactional;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -56,10 +56,11 @@ public class QuotaLimitingService {
         // Initialize Resource One threshold
         loadQuotaResourceThreshold(resourceOneId, quotaResourceOneThreshold);
         loadQuotaResourceThreshold(resourceTwoId, quotaResourceTwoThreshold);
-        // initialize quotaCounts from database if data exists
+        // initialize quotaCounts from database if data exists (cache only)
         loadQuotaTrackingFromRepository();
     }
 
+    // non-transactional cache population during startup; not relied upon for correctness
     private void loadQuotaTrackingFromRepository () {
         quotaTrackingRepository.findAll().forEach(tracking -> {
             String resourceTypeValue = tracking.getResourceType();
@@ -72,6 +73,7 @@ public class QuotaLimitingService {
         });
     }
 
+    // load thresholds from DB if present; safe to call at startup without a transaction
     private void loadQuotaResourceThreshold (String resourceType, int configuredThreshold) {
         Optional<QuotaResource> optionalResourceOne = quotaResourceRepository.findById(resourceType);
         if (optionalResourceOne.isEmpty()) {
@@ -80,7 +82,7 @@ public class QuotaLimitingService {
             resourceOne.setId(resourceType);
             resourceOne.setBlockingThreshold(configuredThreshold);
             QuotaResource saved = quotaResourceRepository.save(resourceOne);
-            log.info("Created new QuotaResource entry for Resource One: {}", saved);
+            log.info("Created new QuotaResource entry for resource {}: {}", resourceType, saved);
             thresholds.put(resourceType, configuredThreshold);
         }
         else {
@@ -110,35 +112,47 @@ public class QuotaLimitingService {
 
     @Transactional
     public QuotaResponse consumeQuota (String userId, ResourceType resourceType) {
-        log.info("Handling request for consuming quota for userId: {}, resourceType: {}", userId, resourceType);
         String resourceTypeValue = resourceType.getValue();
+
+        // perform DB atomic upsert to increment counter
+        // we persist attempts (including those exceeding threshold) for correctness
+        quotaTrackingRepository.upsertIncrement(resourceTypeValue, userId, false);
+
+        // read back authoritative value within the same transaction
+        QuotaTracking tracking = quotaTrackingRepository.findByResourceTypeAndUserId(resourceTypeValue, userId)
+                                                        .orElseThrow( () -> new IllegalStateException("Row should exist after upsert"));
+
+        int currentCount = tracking.getRequestCount();
+        int threshold = thresholds.getOrDefault(resourceTypeValue, 0);
+        boolean isBlocked = currentCount > threshold;
+        int remaining = isBlocked ? 0 : (threshold - currentCount);
+
+        // update blocked flag if necessary and save
+        if (tracking.isBlocked() != isBlocked) {
+            tracking.setBlocked(isBlocked);
+            quotaTrackingRepository.save(tracking);
+        }
+        log.info("QuotaTracking info for userId: {}, resourceType: {}: {} ", userId, resourceType, tracking);
+
+        // update cache entry (best-effort, not authoritative)
         SimpleKey resourceTypeUserIdKey = new SimpleKey(resourceTypeValue, userId);
         quotaCounts.putIfAbsent(resourceTypeUserIdKey, new ConcurrentHashMap<>());
-        Map<String, AtomicInteger> userQuotas = quotaCounts.get(resourceTypeUserIdKey);
-        AtomicInteger count = userQuotas.computeIfAbsent(userId, k -> new AtomicInteger(0));
-
-        int currentCount = count.incrementAndGet();
-        int threshold = thresholds.get(resourceTypeValue);
-        boolean isBlocked = currentCount > threshold;
-        int remainingQuota = currentCount > threshold ? 0 : threshold - currentCount;
-
-        // Update QuotaTracking in the database
-        QuotaTracking quotaTracking = updateQuotaTracking(userId, resourceTypeValue, isBlocked, currentCount);
-        log.info("QuotaTracking info for userId: {}, resourceType: {}: {} ", userId, resourceType, quotaTracking);
+        quotaCounts.get(resourceTypeUserIdKey).put(userId, new AtomicInteger(currentCount));
 
         return QuotaResponse.builder()
                             .userId(userId)
-                            .remainingQuota(isBlocked ? 0 : remainingQuota)
+                            .remainingQuota(remaining)
                             .allowed(!isBlocked)
                             .blocked(isBlocked)
                             .operation("ConsumeQuota")
                             .message(isBlocked ? String.format("Quota exceeded for resource %s for user %s", resourceType, userId)
-                                        : String.format("Request allowed. Remaining quota: %d", remainingQuota))
+                                        : String.format("Request allowed. Remaining quota: %d", remaining))
                             .threshold(threshold)
                             .databaseUsed(databaseSelector.isMySqlActive() ? "MySQL" : "NotARealDB")
                             .build();
     }
 
+    // helper - used by tests maybe; keep non-transactional for caller to control
     private QuotaTracking updateQuotaTracking (String userId, String resourceTypeValue, boolean isBlocked, int currentCount) {
         QuotaTracking tracking = quotaTrackingRepository.findByResourceTypeAndUserId(resourceTypeValue, userId).orElseGet( () -> {
             QuotaTracking newTracking = new QuotaTracking();
@@ -164,8 +178,8 @@ public class QuotaLimitingService {
         log.info("Reset all quota tracking data.");
     }
 
-    @Transactional
-    private void deleteQuotaTracking (String userId, String resourceTypeValue) {
-        quotaTrackingRepository.deleteByResourceTypeAndUserId(resourceTypeValue, userId);
+    void deleteQuotaTracking (String userId, String resourceTypeValue) {
+        // find and delete the tracking entity to avoid relying on a custom @Modifying delete method
+        quotaTrackingRepository.findByResourceTypeAndUserId(resourceTypeValue, userId).ifPresent(quotaTrackingRepository::delete);
     }
 }
