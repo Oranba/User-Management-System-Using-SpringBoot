@@ -8,7 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.vicarius.user_management_system.dao.UserDTO;
+import com.vicarius.user_management_system.dto.UserDTO;
 import com.vicarius.user_management_system.entity.User;
 import com.vicarius.user_management_system.service.UserService;
 

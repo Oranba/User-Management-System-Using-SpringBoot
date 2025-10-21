@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.vicarius.user_management_system.dao.UserDTO;
+import com.vicarius.user_management_system.dto.UserDTO;
 import com.vicarius.user_management_system.entity.User;
 import com.vicarius.user_management_system.mapper.UserDTOMapper;
 import com.vicarius.user_management_system.repository.UserRepository;

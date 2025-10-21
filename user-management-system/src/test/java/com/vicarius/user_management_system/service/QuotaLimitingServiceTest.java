@@ -9,7 +9,7 @@ import java.util.stream.IntStream;
 import org.junit.Test;
 
 import com.vicarius.user_management_system.UserManagementSystemApplicationTests;
-import com.vicarius.user_management_system.dao.UserDTO;
+import com.vicarius.user_management_system.dto.UserDTO;
 import com.vicarius.user_management_system.entity.User;
 import com.vicarius.user_management_system.model.QuotaResponse;
 import com.vicarius.user_management_system.model.ResourceType;

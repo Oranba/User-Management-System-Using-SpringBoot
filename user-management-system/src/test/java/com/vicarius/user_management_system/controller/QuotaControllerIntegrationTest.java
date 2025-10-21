@@ -1,9 +1,7 @@
 package com.vicarius.user_management_system.controller;
 
-import com.vicarius.user_management_system.UserManagementSystemApplicationTests;
-import com.vicarius.user_management_system.dao.UserDTO;
-import com.vicarius.user_management_system.entity.User;
-import com.vicarius.user_management_system.model.QuotaResponse;
+import static org.junit.Assert.*;
+
 import org.junit.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -11,7 +9,10 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
-import static org.junit.Assert.*;
+import com.vicarius.user_management_system.UserManagementSystemApplicationTests;
+import com.vicarius.user_management_system.dto.UserDTO;
+import com.vicarius.user_management_system.entity.User;
+import com.vicarius.user_management_system.model.QuotaResponse;
 
 public class QuotaControllerIntegrationTest extends UserManagementSystemApplicationTests {
 

@@ -5,7 +5,7 @@ import org.mapstruct.Mapping;
 import org.mapstruct.Mappings;
 import org.mapstruct.factory.Mappers;
 
-import com.vicarius.user_management_system.dao.UserDTO;
+import com.vicarius.user_management_system.dto.UserDTO;
 import com.vicarius.user_management_system.entity.User;
 
 @Mapper(componentModel = "spring")
