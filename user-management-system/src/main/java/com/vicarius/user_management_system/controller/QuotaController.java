@@ -29,7 +29,7 @@ public class QuotaController {
 
     @RateLimit(resource = ResourceType.ONE)
     @PostMapping("/ConsumeQuotaResourceOne")
-    public ResponseEntity<QuotaResponse> consumeQuotaOne (@RequestParam String userId) {
+    public ResponseEntity<QuotaResponse> consumeQuotaOne (@RequestParam(name = "userId", required = true) String userId) {
         log.info("Received request to consume quota for Resource One for user id {}", userId);
         validateUserExist(userId);
         QuotaResponse response = quotaLimitingService.consumeQuota(userId, ResourceType.ONE);
@@ -41,7 +41,7 @@ public class QuotaController {
 
     @RateLimit(resource = ResourceType.TWO)
     @PostMapping("/ConsumeQuotaResourceTwo")
-    public ResponseEntity<QuotaResponse> consumeQuotaTwo (@RequestParam String userId) {
+    public ResponseEntity<QuotaResponse> consumeQuotaTwo (@RequestParam(name = "userId", required = true) String userId) {
         log.info("Received request to consume quota for Resource Two for user id {}", userId);
         validateUserExist(userId);
         QuotaResponse response = quotaLimitingService.consumeQuota(userId, ResourceType.TWO);

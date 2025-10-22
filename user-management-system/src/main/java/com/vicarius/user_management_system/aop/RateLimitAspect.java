@@ -1,6 +1,7 @@
 package com.vicarius.user_management_system.aop;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -11,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.vicarius.user_management_system.annotation.RateLimit;
@@ -49,7 +51,7 @@ public class RateLimitAspect {
 
         // extract user id from security context — tests should populate Authentication
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        String userId = auth != null ? auth.getName() : null;
+        String userId = auth != null ? auth.getName() : extractUserIdFromMethodParams(method.getParameters(), pjp.getArgs());
 
         if (userId == null) {
             // no user found; default policy: allow (or change to block)
@@ -76,5 +78,21 @@ public class RateLimitAspect {
         }
 
         return pjp.proceed();
+    }
+
+    private String extractUserIdFromMethodParams (Parameter[] parameters, Object[] args) {
+        String userId = null;
+        for (int i = 0; i < parameters.length; i++) {
+            RequestParam requestParam = parameters[i].getAnnotation(RequestParam.class);
+            if (requestParam != null && "userId".equals(requestParam.name())) {
+                String name = requestParam.value().isEmpty() ? parameters[i].getName() : requestParam.value();
+                if ("userId".equals(name)) {
+                    userId = String.valueOf(args[i]);
+                    break;
+                }
+            }
+
+        }
+        return userId;
     }
 }
